@@ -2,23 +2,26 @@
 function props_() { return PropertiesService.getScriptProperties(); }
 function stamp_(fmt) { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), fmt); }
 
+/** null only when the folder is in the bin. No access is an error: never silently start a second folder. */
+function openFolder_(id) {
+  let folder;
+  try { folder = DriveApp.getFolderById(id); }
+  catch (e) { throw new Error('Cannot open a Career Horizons Drive folder. Ask the Sheet owner to share the Reports and Jobs folders with you.'); }
+  return folder.isTrashed() ? null : folder;
+}
+
 function folder_(propKey, name) {
   const id = props_().getProperty(propKey);
-  if (id) {
-    try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) { /* recreate below */ }
-  }
+  const found = id ? openFolder_(id) : null;
+  if (found) return found;
   const made = DriveApp.createFolder(name);
   props_().setProperty(propKey, made.getId());
   return made;
 }
 
 function clientFolder_(client) {
-  if (client['Drive folder ID']) {
-    try {
-      const f = DriveApp.getFolderById(String(client['Drive folder ID']));
-      if (!f.isTrashed()) return f;
-    } catch (e) { /* recreate below */ }
-  }
+  const found = client['Drive folder ID'] ? openFolder_(String(client['Drive folder ID'])) : null;
+  if (found) return found;
   const name = String(client['client name'] || '').trim() || normCode(client.code);
   const made = folder_('REPORTS_FOLDER_ID', 'Reports').createFolder(name);
   table_(TAB.CLIENTS).set(client._row, { 'Drive folder ID': made.getId() });
@@ -94,7 +97,10 @@ function jobFile_(jobId) {
 /** Empties the job file before trashing it, so no student data is left in the Drive bin. */
 function deleteJobFile_(jobId) {
   const file = jobFile_(jobId);
-  if (file) { file.setContent('{}'); file.setTrashed(true); }
+  if (file) {
+    file.setContent('{}'); // the data goes even if this account is not allowed to bin the file
+    try { file.setTrashed(true); } catch (e) { console.error('empty job file left in Drive'); }
+  }
   props_().deleteProperty('JOB_' + jobId);
   props_().deleteProperty('JOBN_' + jobId);
 }

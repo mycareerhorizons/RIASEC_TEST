@@ -341,6 +341,16 @@ test('Finish client can keep the PDFs; finishing LEGACY clears the old tab too',
   assert.strictEqual(env.post(legacyPayload()).ok, false);
 });
 
+test('a folder that cannot be opened is an error, not a silent second folder', () => {
+  const env = setup();
+  env.post(payload('RIASEC'));
+  env.properties.set('JOBS_FOLDER_ID', 'not-shared-with-me');
+  const before = env.folders.size;
+  assert.throws(() => env.call('createJobs', [{ id: students(env)[0]['row id'], tests: ['RIASEC'] }]), /share the Reports and Jobs/);
+  assert.strictEqual(env.properties.get('JOBS_FOLDER_ID'), 'not-shared-with-me');
+  assert.ok(env.folders.size <= before + 2);
+});
+
 test('check settings and authorize', () => {
   const env = makeEnv();
   assert.match(env.call('settingsReport_'), /RENDER_KEY, GITHUB_TOKEN, RENDERER_REPO/);
