@@ -4,7 +4,7 @@ const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
 
-const FILES = ['Config', 'Content_seed', 'Logic', 'Store', 'Api', 'Legacy', 'Render', 'Menu', 'Migrate'];
+const FILES = ['Config', 'Content_seed', 'Logic', 'Store', 'Api', 'Legacy', 'Render', 'Menu'];
 const stored = v => (typeof v === 'string' && v.startsWith("'") ? v.slice(1) : v);
 const iterator = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
 

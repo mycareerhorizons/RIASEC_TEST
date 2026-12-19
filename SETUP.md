@@ -49,9 +49,9 @@ Do the whole of sections B and C from that account.
 9. **Deploy a new version of the existing web app.** Extensions > Apps Script > Deploy > **Manage deployments** >
    pencil on the existing web app > Version: **New version** > Deploy. **Never choose "New deployment"**: that changes the URL.
    - Open the URL above in a browser. It should say `Career Horizons endpoint is live`.
-   - Take one test on the current RIASEC page and check a row appears in the first tab and in `Students` (client `LEGACY`).
-   - If anything is wrong: Manage deployments > pencil > Version **1** > Deploy. That restores the old behaviour.
-10. **Career Reports > Admin > Import current RIASEC rows.** Safe to run twice. These students have no email.
+   - Take one test on the current RIASEC page and check a row appears in `Students` (client `LEGACY`).
+   - To undo a bad update, pick the previous version there. **Never go back to version 1**: it writes into whichever tab is first.
+10. **The old `Sheet1` tab is no longer used** and can be deleted. The old RIASEC page and the old Word download use `Students`.
 
 ## C. Try it, then go live
 

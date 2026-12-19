@@ -16,14 +16,14 @@ Setup steps for a person are in [SETUP.md](SETUP.md).
 ## What was built
 
 - **Renderer** (`REPORT_RENDERER`): approved builder with bundled fonts, one Chrome call per batch, per-student PDFs, ZIP and merged PDF, numbered parts over 35 MB, `render.yml`, test mode.
-- **Backend** (`backend/`): `lookup`, `submit`, old RIASEC payload, `job` / `upload` / `done` / `failed`, all tabs, Make reports, Finish client, Review merge, Admin menu, import of old rows. The old Word download is kept.
+- **Backend** (`backend/`): `lookup`, `submit`, old RIASEC payload, `job` / `upload` / `done` / `failed`, all tabs, Make reports, Finish client, Review merge, Admin menu. The old Word download is kept.
 - **Pages**: `shared/` intake, new `index.html` (on `v2`), OCEAN and Work Values pages. All three come from `tools/engine.js` and `tools/build_pages.py`.
 
 ## How it was tested (fictional data only)
 
 | Command | Covers | Result |
 | --- | --- | --- |
-| `npm.cmd test` | Backend rules against in-memory Google services | 28 pass |
+| `npm.cmd test` | Backend rules against in-memory Google services | 29 pass |
 | `python tests/e2e.py <OCEAN_TEST> <Work_Values_TEST>` | Three pages in Chrome against the real backend code | 26 pass |
 | `python tests/render_e2e.py <renderer>` | 60 students: submit, Make reports, fetch, render, upload | pass: 415 pages, about 18 s of rendering and local upload |
 | renderer: `python tests/test_render.py` | Sheet text overrides, missing scores, long text, split parts | pass |
@@ -50,7 +50,7 @@ Setup steps for a person are in [SETUP.md](SETUP.md).
 | Test not taken is greyed out | `getSelection`, `Selector.html` | backend test "selector" (data only; dialog not opened in real Sheets) | ⚠️ |
 | 40 students in one run | GitHub renderer, so no 5-minute resume is needed | `render_e2e.py` with 60, locally; not yet through Apps Script | ⚠️ |
 | Finish `TEST-A`, `TEST-B` untouched | `finishClient` | backend test "Finish client" | ✅ (real Drive untested) |
-| Old payload saved under `LEGACY` | `Legacy.js` | backend tests "old RIASEC payload" | ✅ |
+| Old payload saved under `LEGACY` | `Legacy.js` | backend tests "old RIASEC payload", "Sheet1 deleted" | ✅ |
 
 ## Brief checklist
 
@@ -67,7 +67,8 @@ Setup steps for a person are in [SETUP.md](SETUP.md).
 | Backend, clasp-ready, key check first | `backend/` | ✅ pushed with clasp |
 | Jobs tab, job file in private folder, deleted when finished | `Render.js` | ✅ |
 | Make reports dialog, 5 s polling, two links, row links | `Selector.html`, `Render.js` | ✅ written, not run in Sheets |
-| Finish client, Admin menu (set up, import, check settings) | `Menu.js`, `Migrate.js` | ✅ |
+| Finish client, Admin menu (set up, check settings) | `Menu.js` | ✅ |
+| Import current RIASEC rows | Removed 2026-12-19: `Sheet1` was empty, so there was nothing to import | n/a |
 | `npm test`, `.clasp.json.example`, `appsscript.json` scopes | `backend/` | ✅ |
 | Shared intake, `?client=` required, device stores name/email/code only | `shared/` | ✅ |
 | RIASEC page on `v2` with `action`, `test`, `client` | `index.html` | ✅ pushed, ❌ PR not opened |
@@ -84,8 +85,8 @@ Setup steps for a person are in [SETUP.md](SETUP.md).
 - "Near-identical name" means edit distance 2 or less, only when both names have 5 or more characters.
 - `Students` and `Review` have extra id columns so a merge or upload always finds the right row. Do not edit them.
 - The `LEGACY` client has no client name, so its reports print no School line.
-- The old RIASEC payload is written to the original first tab **and** to `Students`, so the old Word download keeps working. Finishing `LEGACY` clears both and stops the old page saving.
-- Imported old rows have no email, so they never auto-merge and are never flagged.
+- The old RIASEC payload and the old Word download use `Students` (client `LEGACY`) only; the original tab is no longer read or written. Finishing `LEGACY` stops the old page saving.
+- Old-page students have no email, so they never auto-merge and are never flagged.
 - Ticking both Merge and Keep apart does nothing until one is unticked.
 - PDF names look like `Name - Career Assessment Report (OCEAN, Work Values, RIASEC).pdf`.
 - Over 35 MB, the ZIP and merged PDF are split into separate files that each open on their own.

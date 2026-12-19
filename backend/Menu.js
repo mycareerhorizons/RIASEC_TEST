@@ -9,7 +9,6 @@ function onOpen() {
     .addSubMenu(ui.createMenu('Admin')
       .addItem('Authorize', 'authorize')
       .addItem('Set up tabs', 'setUpTabs')
-      .addItem('Import current RIASEC rows', 'importLegacyRows')
       .addItem('Check settings', 'checkSettings')
       .addItem('Create a new render key', 'createRenderKey')
       .addItem('Old Word reports (RIASEC)', 'openDownloader'))
@@ -99,14 +98,6 @@ function finishClient(code, typed, deletePdfs) {
       if (j.status === 'Queued' || j.status === 'Rendering') finishJob_(j.job_id, 'Failed', 'Client finished.');
       else deleteJobFile_(j.job_id);
     });
-    if (want === 'LEGACY') {
-      const sheet = legacySheet_();
-      const n = sheet.getLastRow() - 1;
-      if (n > 0) {
-        if (sheet.getMaxRows() - 1 <= n) sheet.insertRowsAfter(sheet.getMaxRows(), 1);
-        sheet.deleteRows(2, n);
-      }
-    }
     table_(TAB.LOG).append({ date: new Date(), action: 'Finish client', client: want, 'rows affected': students,
       by: Session.getActiveUser().getEmail() });
     if (deletePdfs && client['Drive folder ID']) {
@@ -150,7 +141,7 @@ function setUpTabs() {
 
 function ensureTab_(name) {
   let sheet = ss_().getSheetByName(name);
-  if (!sheet) sheet = ss_().insertSheet(name, ss_().getSheets().length); // after the original first tab
+  if (!sheet) sheet = ss_().insertSheet(name, ss_().getSheets().length);
   const want = headers_(name);
   const have = sheet.getLastColumn() ? sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String) : [];
   const missing = want.filter(h => have.indexOf(h) === -1);

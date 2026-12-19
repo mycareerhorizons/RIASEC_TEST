@@ -116,6 +116,7 @@ function saveSubmission_(sub) {
   const block = {};
   cfg.order.forEach(k => { block[cfg.column(k)] = scores[k]; });
   block[cfg.date] = now;
+  Object.assign(block, sub.extra || {});
   if (sub.test === 'RIASEC') Object.assign(block, riasecCode(scores));
 
   const students = table_(TAB.STUDENTS);

@@ -47,7 +47,7 @@ function headers_(tab) {
     Clients: ['code', 'client name', 'RIASEC', 'OCEAN', 'WV', 'Drive folder ID', 'status', 'created'],
     Students: ['client', 'email', 'name', 'phone', 'age', 'grade', 'hobbies', 'dream', 'first seen', 'last updated']
       .concat(testColumns_('RIASEC'), ['code', 'tie', 'RIASEC date'], testColumns_('OCEAN'), ['OCEAN date'],
-        testColumns_('WV'), ['WV date', 'tests included', 'PDF link', 'made on', 'row id']),
+        testColumns_('WV'), ['WV date', 'tests included', 'PDF link', 'made on', 'row id', 'student ID', 'Report downloaded']),
     Review: ['client', 'row A email', 'row A name', 'row B email', 'row B name', 'reason', 'Merge', 'Keep apart',
       'resolved on', 'row A id', 'row B id'],
     Interpretations: ['test', 'dimension', 'band', 'heading', 'text'],

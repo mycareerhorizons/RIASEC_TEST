@@ -156,34 +156,49 @@ function legacyPayload(extra = {}) {
   return p;
 }
 
-test('old RIASEC payload saves to the first tab and under LEGACY', () => {
+test('old RIASEC payload saves to Students under LEGACY and nowhere else', () => {
   const env = setup();
   const p = legacyPayload();
   assert.ok(env.post(p).ok);
   assert.ok(env.post(p).dup);
-  assert.strictEqual(env.sheets[0].objects().length, 1);
   const [row] = students(env);
+  assert.strictEqual(students(env).length, 1);
   assert.strictEqual(row.client, 'LEGACY');
   assert.strictEqual(row.grade, '11B');
+  assert.strictEqual(row['student ID'], 'S-1');
+  assert.strictEqual(env.sheets[0].objects().length, 0, 'the original tab is not written');
 });
 
-test('old payload still saves before Set up tabs has ever run', () => {
-  const env = makeEnv();
+test('the Sheet works with Sheet1 deleted: submit, Word download, mark downloaded', () => {
+  const env = setup();
+  env.sheets.shift();
+  const tabs = env.sheets.length;
+  env.post(payload('RIASEC'));
   assert.ok(env.post(legacyPayload()).ok);
-  assert.strictEqual(env.sheets.length, 1);
-  assert.strictEqual(env.sheets[0].objects().length, 1);
-  assert.strictEqual(env.post({ action: 'lookup', client: 'X', email: 'a@example.com' }).clientValid, false);
+  const rows = env.call('getRows');
+  assert.strictEqual(rows.length, 1, 'only LEGACY students');
+  assert.strictEqual(rows[0].name, 'Lee Sample');
+  assert.strictEqual(rows[0]['class'], '11B');
+  assert.strictEqual(rows[0].studentId, 'S-1');
+  assert.strictEqual(rows[0].R, 21);
+  env.call('markDownloaded', [rows[0].sid]);
+  assert.ok(env.call('getRows')[0]['Report downloaded']);
+  assert.strictEqual(env.sheets.length, tabs, 'no tab is created');
 });
 
-test('import of old rows: each once, no email, no false Review entries', () => {
+test('old Sheets without the new Students columns get them on demand', () => {
+  const env = setup();
+  const sheet = env.sheet('Students');
+  sheet.cells[0] = sheet.cells[0].filter(h => h !== 'student ID' && h !== 'Report downloaded');
+  assert.ok(env.post(legacyPayload()).ok);
+  env.call('markDownloaded', [env.call('getRows')[0].sid]);
+  assert.strictEqual(env.call('getRows')[0].studentId, 'S-1');
+  assert.ok(env.call('getRows')[0]['Report downloaded']);
+});
+
+test('old payload is refused, not lost silently, when LEGACY is missing', () => {
   const env = makeEnv();
-  env.post(legacyPayload());
-  env.post(legacyPayload({ name: 'Lee Sample' }));
-  env.call('setUpTabs');
-  assert.strictEqual(env.call('importLegacyRows'), 2);
-  assert.strictEqual(env.call('importLegacyRows'), 0);
-  assert.strictEqual(students(env).length, 2);
-  assert.strictEqual(reviews(env).length, 0);
+  assert.strictEqual(env.post(legacyPayload()).ok, false);
 });
 
 function tick(env, column) {
@@ -332,11 +347,10 @@ test('Finish client removes TEST-A everywhere, leaves TEST-B, and blocks the old
   assert.ok(!JSON.stringify(log).match(/Sam|Priya/));
 });
 
-test('Finish client can keep the PDFs; finishing LEGACY clears the old tab too', () => {
+test('Finish client can keep the PDFs; finishing LEGACY removes the old-page students', () => {
   const env = setup();
   env.post(legacyPayload());
   env.call('finishClient', 'LEGACY', 'LEGACY', false);
-  assert.strictEqual(env.sheets[0].objects().length, 0);
   assert.strictEqual(students(env).length, 0);
   assert.strictEqual(env.post(legacyPayload()).ok, false);
 });
