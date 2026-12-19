@@ -6,8 +6,7 @@ Setup steps for a person are in [SETUP.md](SETUP.md).
 
 | Item | Why | Where it is picked up |
 | --- | --- | --- |
-| Renderer pushed to `REPORT_RENDERER` | GitHub answers "Repository not found" for the account used. It was not put in this public repo instead | SETUP 1 |
-| Workflow run on GitHub (`gh workflow run`, test mode) | Needs the line above; `gh` is also not installed. **Rendering has only been tested on Windows, not Linux** | SETUP 2 |
+| Workflow run on GitHub (`gh workflow run`, test mode) | `gh` is not installed and the browser connection failed. **Rendering has only been tested on Windows, not Linux** | SETUP 2 |
 | Pull request for `v2` | No `gh`, and the browser connection failed | SETUP 12 |
 | Staff menu in the Sheet | Already changed by `clasp push` (menus run the latest code, not the deployed version) | SETUP, top |
 | Redeploy of the web app | The new code needs new Google permissions; deploying before the owner approves them would break live submissions | SETUP 4 and 9 |
@@ -16,7 +15,7 @@ Setup steps for a person are in [SETUP.md](SETUP.md).
 
 ## What was built
 
-- **Renderer** (local `REPORT_RENDERER`): approved builder with bundled fonts, one Chrome call per batch, per-student PDFs, ZIP and merged PDF, numbered parts over 35 MB, `render.yml`, test mode.
+- **Renderer** (`REPORT_RENDERER`): approved builder with bundled fonts, one Chrome call per batch, per-student PDFs, ZIP and merged PDF, numbered parts over 35 MB, `render.yml`, test mode.
 - **Backend** (`backend/`): `lookup`, `submit`, old RIASEC payload, `job` / `upload` / `done` / `failed`, all tabs, Make reports, Finish client, Review merge, Admin menu, import of old rows. The old Word download is kept.
 - **Pages**: `shared/` intake, new `index.html` (on `v2`), OCEAN and Work Values pages. All three come from `tools/engine.js` and `tools/build_pages.py`.
 
@@ -57,7 +56,7 @@ Setup steps for a person are in [SETUP.md](SETUP.md).
 
 | Brief item | Where | |
 | --- | --- | --- |
-| Renderer in private repo | local only | ❌ SETUP 1 |
+| Renderer in private repo | `REPORT_RENDERER` `main` | ✅ |
 | `@font-face` from `fonts/` | `build.py` `font_css` | ✅ |
 | Batch JSON in; PDFs, `batch.zip`, `batch-merged.pdf` out | `render.py` | ✅ |
 | One HTML, one Chrome call, split with pypdf | `render.py` `render_batch` | ✅ |

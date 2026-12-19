@@ -10,20 +10,15 @@ permissions (step 4) before it runs.
 
 | Part | State |
 | --- | --- |
-| Renderer (private `REPORT_RENDERER`) | **Not on GitHub yet.** Committed on the Windows PC in `C:\Users\chapp\ch\REPORT_RENDERER` (step 1) |
+| Renderer (private `REPORT_RENDERER`) | Pushed to `main`. **Never run on GitHub yet** (step 2) |
 | Apps Script code | Pushed to the project's editor copy. **Not deployed**: the live web app is still version 1 |
 | `v2` branch (new RIASEC page) | Pushed. **Pull request not opened** (step 12) |
 | OCEAN and Work Values pages | Pushed to `main`. **GitHub Pages is off** (step 3) |
 
 ## A. GitHub
 
-1. **Put the renderer on GitHub.** The account `parthchapper` gets "Repository not found" for `REPORT_RENDERER`.
-   - Sign in as `parthchapper` and look at https://github.com/mycareerhorizons/REPORT_RENDERER/invitations. Accept the invitation if there is one.
-   - If there is none, the owner adds it: `REPORT_RENDERER` > Settings > Collaborators > Add people > `parthchapper`.
-   - A backup of the same commits is `REPORT_RENDERER.bundle` in the `MOM tests` folder
-     (`git clone REPORT_RENDERER.bundle REPORT_RENDERER` restores it).
-   - Then, in PowerShell: `git -C C:\Users\chapp\ch\REPORT_RENDERER push -u origin main`
-   - Check the repository is **Private**.
+1. **Renderer on GitHub: done.** Check that `REPORT_RENDERER` is set to **Private**. It also holds an empty file, `REAME.md`,
+   which you can delete.
 2. **Test the renderer on GitHub** (it has only run on Windows so far): `REPORT_RENDERER` > Actions > render > Run workflow > tick **test_mode** > Run.
    When it finishes, download the `sample-reports` artifact and compare the PDFs with the `reference` folder. They use made-up data.
 3. **Turn on Pages** (owner): in `OCEAN_TEST`, then in `Work_Values_TEST`: Settings > Pages > Source "Deploy from a branch" > Branch `main`, folder `/ (root)` > Save.
