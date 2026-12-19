@@ -1,0 +1,7 @@
+**/**
+!*.js
+!*.html
+!appsscript.json
+test/**
+legacy/**
+node_modules/**

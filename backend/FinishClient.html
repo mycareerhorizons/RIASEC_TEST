@@ -1,0 +1,48 @@
+<!doctype html><html><head><base target="_top"><meta charset="utf-8">
+<style>
+ body{font-family:Arial,sans-serif;font-size:13px;color:#3D342C;margin:0;padding:4px 8px}
+ select,input[type=text]{width:100%;padding:6px;box-sizing:border-box}
+ button{background:#8a2d1c;color:#fff;border:0;border-radius:4px;padding:8px 14px;cursor:pointer} button:disabled{opacity:.4}
+ .box{background:#F8F3EB;border-radius:6px;padding:8px 10px;max-height:150px;overflow:auto} .err{color:#8a2d1c}
+</style></head><body>
+<div id="form">
+  <p>Client</p><select id="client"><option value="">Choose a client…</option></select>
+  <div class="box" id="summary" hidden></div>
+  <p><label><input type="checkbox" id="pdfs" checked> Also delete their PDF reports</label></p>
+  <p>Type the client code to confirm. This deletes their students and answers and cannot be undone.</p>
+  <input type="text" id="typed" autocomplete="off">
+  <p><button id="go" disabled>Finish client</button></p>
+</div>
+<div id="done"></div><div id="err" class="err"></div>
+<script>
+ const $ = id => document.getElementById(id);
+ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const run = (fn, ...a) => new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...a));
+ const fail = e => { $('err').textContent = e.message || String(e); };
+ let ready = '';
+ const check = () => { $('go').disabled = !ready || $('typed').value.trim().toUpperCase() !== ready; };
+ run('getFinishClients').then(list => list.forEach(c => $('client').add(new Option(c.code + (c.name ? ' · ' + c.name : ''), c.code)))).catch(fail);
+ $('client').addEventListener('change', () => {
+   ready = ''; check(); $('summary').hidden = true;
+   const code = $('client').value;
+   if (!code) return;
+   run('getClientSummary', code).then(s => {
+     if ($('client').value !== code) return;
+     $('summary').hidden = false;
+     $('summary').innerHTML = s.students + ' student(s) on file<br>' + s.reports + ' report(s) made' +
+       (s.missing.length ? '<br>No report yet: ' + s.missing.map(esc).join(', ') : '') +
+       (code === 'LEGACY' ? '<br><b>Finishing LEGACY also stops the old RIASEC page from saving.</b>' : '');
+     ready = code; check();
+   }).catch(fail);
+ });
+ $('typed').addEventListener('input', check);
+ $('go').addEventListener('click', () => {
+   $('go').disabled = true;
+   run('finishClient', ready, $('typed').value, $('pdfs').checked).then(r => {
+     $('form').hidden = true;
+     $('done').textContent = 'Deleted ' + r.students + ' students. ' + (r.pdfsDeleted
+       ? 'PDFs are in Drive trash for 30 days; empty the trash to remove them for good.'
+       : 'Their PDF reports were kept in Drive.');
+   }).catch(e => { fail(e); check(); });
+ });
+</script></body></html>
