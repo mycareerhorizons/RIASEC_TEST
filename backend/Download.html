@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Arial, sans-serif; font-size: 14px; color: #1d2230; }
+  .wrap { display: flex; flex-direction: column; gap: 14px; padding: 4px 2px; }
+  p { margin: 0; line-height: 1.45; }
+  .big { font-size: 24px; font-weight: bold; }
+  .muted { color: #5b6270; font-size: 13px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  select { font: inherit; padding: 5px 7px; }
+  button { font: inherit; border: 0; border-radius: 4px; padding: 9px 14px; background: #1a73e8; color: #fff; cursor: pointer; font-weight: bold; }
+  button.alt { background: #e8eaed; color: #1d2230; }
+  button:disabled { opacity: .45; cursor: default; }
+  progress { width: 100%; height: 12px; }
+  .err { color: #a3241a; font-weight: bold; }
+  .ok { color: #2f7a35; font-weight: bold; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <div class="big" id="count">Loading…</div>
+    <p class="muted" id="sub"></p>
+  </div>
+  <div class="row" id="filters" hidden>
+    <label>Class <select id="cls"><option value="">All</option></select></label>
+  </div>
+  <div class="row">
+    <button id="dlNew" disabled>Download new</button>
+    <button id="dlAll" class="alt" disabled>Download all</button>
+  </div>
+  <label><input type="checkbox" id="csv" checked> Include a summary of scores (CSV, opens in Excel)</label>
+  <div id="prog" hidden>
+    <progress id="bar" value="0" max="1"></progress>
+    <p class="muted" id="progText"></p>
+    <p class="muted">Keep this window open until it finishes.</p>
+  </div>
+  <p id="msg"></p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const PER_ZIP = 300;          // reports per zip file (≈ 60 MB); bigger batches are split into parts
+const DL_COL = "Report downloaded";
+
+const $ = id => document.getElementById(id);
+let rows = [], tplBuf = null, working = false, chartPath = null;
+function msg(t, c) { $("msg").className = c || ""; $("msg").textContent = t; }
+
+// google.script.run as a promise
+function server(fn, ...args) {
+  return new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(e => rej(new Error(e && e.message || e)))[fn](...args));
+}
+
+// ---------- Chart: same look as the Excel chart in the original report ----------
+const BARS = [
+  { k: "C", label: "Conventional",  color: "#F4B183" },
+  { k: "E", label: "Enterprising",  color: "#7030A0" },
+  { k: "S", label: "Social",        color: "#92D050" },
+  { k: "A", label: "Artistic",      color: "#D899DF" },
+  { k: "I", label: "Investigative", color: "#8FAADC" },
+  { k: "R", label: "Realistic",     color: "#C55A11" }
+];
+const cv = document.createElement("canvas");
+function drawChart(sc) {
+  const S = 2, W = 752, H = 452;                 // same shape as the original picture, 2x for sharpness
+  cv.width = W * S; cv.height = H * S;
+  const g = cv.getContext("2d");
+  g.setTransform(S, 0, 0, S, 0, 0);
+  const FONT = 'Calibri, Carlito, "Segoe UI", Arial, sans-serif';
+  g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+  g.strokeStyle = "#D9D9D9"; g.lineWidth = 1.5; g.strokeRect(0.75, 0.75, W - 1.5, H - 1.5);
+  g.fillStyle = "#595959"; g.textAlign = "center"; g.textBaseline = "alphabetic";
+  g.font = `28px ${FONT}`; g.fillText("RIASEC Outcomes", W / 2, 44);
+  const X0 = 132, PX = 14.65, TOP = 78, BOT = 402;
+  g.font = `17.5px ${FONT}`;
+  for (let v = 0; v <= 40; v += 5) {
+    const x = X0 - 0.5 + v * PX;
+    g.strokeStyle = "#D9D9D9"; g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, BOT); g.stroke();
+    g.fillStyle = "#595959"; g.textAlign = "center"; g.fillText(String(v), x, 431);
+  }
+  BARS.forEach((b, i) => {
+    const cy = 105 + 54 * i, v = Math.max(0, Math.min(40, Math.round(+sc[b.k] || 0)));
+    const w = v * PX;
+    g.fillStyle = b.color; g.fillRect(X0 + 0.5, cy - 9.5, w, 19);
+    let fs = 17.5; g.font = `${fs}px ${FONT}`;
+    while (g.measureText(b.label).width > 100 && fs > 12) { fs -= 0.5; g.font = `${fs}px ${FONT}`; }
+    g.fillStyle = "#595959"; g.textAlign = "right"; g.fillText(b.label, 113.5, cy + 5.5);
+    g.font = `17.5px ${FONT}`; g.fillStyle = "#404040"; g.textAlign = "left";
+    g.fillText(String(v), X0 + 0.5 + w + 14, cy + 5.5);
+  });
+  return new Promise((res, rej) => cv.toBlob(b => b ? b.arrayBuffer().then(res, rej) : rej(new Error("chart")), "image/png"));
+}
+
+// ---------- One report: the template with the name + chart swapped ----------
+function xmlEsc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+const ANCHOR = '<w:t xml:space="preserve">Name: </w:t></w:r>';
+
+async function buildDocx(r) {
+  const zip = await JSZip.loadAsync(tplBuf);
+  const xml = await zip.file("word/document.xml").async("string");
+  if (xml.split(ANCHOR).length !== 2) throw new Error("Could not find the “Name:” line in the template.");
+  const run = '<w:r><w:rPr><w:rFonts w:ascii="Verdana" w:hAnsi="Verdana"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr>' +
+              '<w:t xml:space="preserve">' + xmlEsc(String(r.name || "")) + '</w:t></w:r>';
+  zip.file("word/document.xml", xml.replace(ANCHOR, ANCHOR + run), { createFolders: false });
+  if (!chartPath) {
+    const rels = await zip.file("word/_rels/document.xml.rels").async("string");
+    const m = rels.match(/Id="rId7"[^>]*Target="([^"]+)"/) || rels.match(/Target="([^"]+)"[^>]*Id="rId7"/);
+    if (!m) throw new Error("Could not find the chart picture in the template.");
+    chartPath = "word/" + m[1];
+  }
+  zip.file(chartPath, await drawChart(r), { createFolders: false });
+  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+}
+
+// ---------- File names + summary ----------
+function clean(s) { return String(s || "").replace(/[\\/:*?"<>|#%&{}$!'@+`=\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60); }
+function fileName(r, used) {
+  const parts = [r.class, r.name, r.studentId].map(clean).filter(Boolean);
+  let base = (parts.join(" - ") || "Student") + " - RIASEC Report", n = base, i = 2;
+  while (used.has(n.toLowerCase())) n = `${base} (${i++})`;
+  used.add(n.toLowerCase());
+  return n + ".docx";
+}
+function csv(list) {
+  const cols = Object.keys(list[0] || {}).filter(k => k !== "sid" && k !== DL_COL);
+  const cell = v => {
+    let s = v == null ? "" : String(v);
+    if (/^[=+\-@]/.test(s) && isNaN(+s)) s = "'" + s;
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  return "﻿" + [cols.join(",")].concat(list.map(r => cols.map(c => cell(r[c])).join(","))).join("\r\n");
+}
+function saveBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; a.target = "_blank";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+}
+
+// ---------- UI ----------
+function selected(onlyNew) {
+  const cls = $("cls").value;
+  return rows.filter(r => (!cls || String(r.class) === cls) && (!onlyNew || !r[DL_COL]));
+}
+function updateCounts() {
+  const all = selected(false).length, fresh = selected(true).length;
+  $("count").textContent = all + (all === 1 ? " response" : " responses");
+  $("sub").textContent = fresh + " not downloaded yet";
+  $("dlNew").textContent = `Download new (${fresh})`;
+  $("dlAll").textContent = `Download all (${all})`;
+  $("dlNew").disabled = working || !fresh;
+  $("dlAll").disabled = working || !all;
+}
+
+async function run(onlyNew) {
+  const list = selected(onlyNew);
+  if (!list.length || working) return;
+  working = true; updateCounts(); $("prog").hidden = false; msg("");
+  try {
+    if (!tplBuf) {
+      $("progText").textContent = "Loading the template…";
+      const b64 = await server("getTemplate");
+      tplBuf = Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer;
+    }
+    const stamp = new Date().toISOString().slice(0, 16).replace("T", " ").replace(":", "-");
+    const parts = Math.ceil(list.length / PER_ZIP), used = new Set();
+    $("bar").max = list.length; $("bar").value = 0;
+    for (let p = 0; p < parts; p++) {
+      const chunk = list.slice(p * PER_ZIP, (p + 1) * PER_ZIP);
+      const out = new JSZip();
+      for (const r of chunk) {
+        out.file(fileName(r, used), await buildDocx(r));
+        $("bar").value++;
+        $("progText").textContent = `Building report ${$("bar").value} of ${list.length}…`;
+      }
+      if ($("csv").checked && p === 0) out.file("Summary of scores.csv", csv(list));
+      $("progText").textContent = parts > 1 ? `Zipping part ${p + 1} of ${parts}…` : "Zipping…";
+      const blob = await out.generateAsync({ type: "blob", compression: "STORE" });
+      saveBlob(blob, `RIASEC Reports ${stamp}` + (parts > 1 ? ` (part ${p + 1} of ${parts})` : "") + ".zip");
+      await server("markDownloaded", chunk.map(r => r.sid));
+      chunk.forEach(r => { r[DL_COL] = "yes"; });
+    }
+    msg(`Done: ${list.length} report${list.length === 1 ? "" : "s"} downloaded` + (parts > 1 ? ` in ${parts} zip files.` : "."), "ok");
+  } catch (e) {
+    console.error(e); msg("Stopped: " + e.message, "err");
+  }
+  $("prog").hidden = true; working = false; updateCounts();
+}
+
+$("dlNew").onclick = () => run(true);
+$("dlAll").onclick = () => run(false);
+$("cls").onchange = updateCounts;
+
+server("getRows").then(r => {
+  rows = r;
+  const classes = [...new Set(rows.map(x => String(x.class || "")).filter(Boolean))].sort();
+  $("cls").innerHTML = '<option value="">All</option>' + classes.map(c => `<option>${c.replace(/[<&"]/g, "")}</option>`).join("");
+  $("filters").hidden = !classes.length;
+  updateCounts();
+}).catch(e => { $("count").textContent = ""; msg("Couldn’t read the Sheet: " + e.message, "err"); });
+</script>
+</body>
+</html>

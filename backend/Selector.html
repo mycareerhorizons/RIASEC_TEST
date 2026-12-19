@@ -1,0 +1,71 @@
+<!doctype html><html><head><base target="_top"><meta charset="utf-8">
+<style>
+ body{font-family:Arial,sans-serif;font-size:13px;color:#3D342C;margin:0;padding:4px 8px}
+ table{border-collapse:collapse;width:100%} td,th{padding:4px 6px;border-bottom:1px solid #eee;text-align:left}
+ td.t,th.t{text-align:center;width:80px} .list{max-height:330px;overflow:auto;margin:8px 0}
+ button{background:#A97452;color:#fff;border:0;border-radius:4px;padding:8px 14px;cursor:pointer} button:disabled{opacity:.4}
+ .muted{color:#786A5D} .err{color:#8a2d1c} a{color:#7E5339;font-weight:bold;margin-right:14px}
+</style></head><body>
+<div id="pick">
+  <p>Rows selected in <b>Students</b>, or load everyone for a client:
+     <select id="client"><option value="">(selected rows)</option></select></p>
+  <div class="list"><table><thead><tr><th>Student</th><th>Client</th>
+    <th class="t">RIASEC<br><input type="checkbox" data-all="RIASEC" title="Tick all / untick all"></th>
+    <th class="t">OCEAN<br><input type="checkbox" data-all="OCEAN" title="Tick all / untick all"></th>
+    <th class="t">WV<br><input type="checkbox" data-all="WV" title="Tick all / untick all"></th></tr></thead>
+    <tbody id="rows"></tbody></table></div>
+  <button id="go" disabled>Make PDFs</button> <span id="count" class="muted"></span>
+</div>
+<div id="progress"></div>
+<div id="err" class="err"></div>
+<script>
+ const TESTS = ['RIASEC', 'OCEAN', 'WV'];
+ const $ = id => document.getElementById(id);
+ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const run = (fn, ...a) => new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...a));
+ const fail = e => { $('err').textContent = e.message || String(e); };
+ let students = [], filled = false;
+
+ function load(code) {
+   $('go').disabled = true;
+   run('getSelection', code).then(d => {
+     students = d.students;
+     if (!filled) { d.clients.forEach(c => $('client').add(new Option(c, c))); filled = true; }
+     $('rows').innerHTML = students.map((s, i) => '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.client) + '</td>' +
+       TESTS.map(t => '<td class="t"><input type="checkbox" data-i="' + i + '" data-t="' + t + '"' +
+         (s.has[t] ? (s.ticked[t] ? ' checked' : '') : ' disabled title="No score"') + '></td>').join('') + '</tr>').join('');
+     $('count').textContent = students.length ? students.length + ' student(s)' : 'No students selected.';
+     $('go').disabled = !students.length;
+   }).catch(fail);
+ }
+ document.addEventListener('change', e => {
+   const all = e.target.dataset.all;
+   if (all) document.querySelectorAll('input[data-t="' + all + '"]:not(:disabled)').forEach(b => { b.checked = e.target.checked; });
+ });
+ $('client').addEventListener('change', e => load(e.target.value));
+ $('go').addEventListener('click', () => {
+   const items = students.map((s, i) => ({ id: s.id,
+     tests: TESTS.filter(t => document.querySelector('input[data-i="' + i + '"][data-t="' + t + '"]').checked) }));
+   $('go').disabled = true; $('err').textContent = '';
+   run('createJobs', items).then(r => {
+     $('pick').hidden = true;
+     const skipped = r.skipped.length ? '<p class="muted">Nothing selected: ' + r.skipped.map(esc).join(', ') + '</p>' : '';
+     if (!r.jobs.length) { $('progress').innerHTML = skipped || '<p>Nothing to make.</p>'; return; }
+     poll(r.jobs.map(j => j.job_id), skipped, Date.now());
+   }).catch(e => { fail(e); $('go').disabled = false; });
+ });
+ function links(urls, label) {
+   return urls.map((u, i) => '<a href="' + esc(u) + '" target="_blank">' + label + (urls.length > 1 ? ' ' + (i + 1) : '') + '</a>').join('');
+ }
+ function poll(ids, skipped, since) {
+   run('getJobStatus', ids).then(jobs => {
+     $('err').textContent = '';
+     $('progress').innerHTML = jobs.map(j => '<p><b>' + esc(j.client) + '</b> (' + j.count + ' students): ' + esc(j.status) +
+       (j.message ? ' · ' + esc(j.message) : '') + '<br>' +
+       (j.status === 'Done' ? links(j.zip, 'Download ZIP') + links(j.merged, 'Download merged PDF') : '') + '</p>').join('') +
+       skipped + (Date.now() - since > 600000 ? '<p class="muted">Still working. You can close this window; links will appear in the Jobs tab.</p>' : '');
+     if (jobs.some(j => j.status === 'Queued' || j.status === 'Rendering')) setTimeout(() => poll(ids, skipped, since), 5000);
+   }).catch(e => { fail(e); setTimeout(() => poll(ids, skipped, since), 5000); });
+ }
+ load('');
+</script></body></html>

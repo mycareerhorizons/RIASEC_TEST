@@ -1,0 +1,7 @@
+{
+  "name": "career-horizons",
+  "private": true,
+  "scripts": {
+    "test": "node --test backend/test/backend.test.js"
+  }
+}

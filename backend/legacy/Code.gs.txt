@@ -1,0 +1,130 @@
+// ===================================================================
+// RIASEC – Google Sheet script
+// Paste into Extensions > Apps Script (opened FROM your Google Sheet), replacing any old code.
+// Also add an HTML file named "Download" (+ > HTML) and paste Download.html into it.
+// Deploy > New deployment > Web app > Execute as: Me, Who has access: Anyone.
+// After editing later: Deploy > Manage deployments > pencil > Version: New version > Deploy.
+// ===================================================================
+
+// Your report template in Google Drive: paste its share link or file ID.
+const TEMPLATE_FILE = "1qgsobhF25oBOYnJFFMkon7ZUvufXG6l4";
+
+const SID_OK = /^[A-Za-z0-9-]{8,64}$/;
+const DL_COL = "Report downloaded";
+
+// ---------- Students submit here (the only thing the public web app can do) ----------
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000); // queues simultaneous submissions so rows never collide
+  try {
+    const data = JSON.parse(e.postData.contents);
+    if (!data.sid || !SID_OK.test(String(data.sid))) return json_({ ok: false, error: "bad sid" });
+
+    const sheet = sheet_();
+    if (sheet.getLastRow() === 0) {
+      sheet.appendRow(["Timestamp"].concat(Object.keys(data)));
+      sheet.setFrozenRows(1);
+    }
+    const headers = headers_(sheet);
+    Object.keys(data).forEach(k => {                 // new form field later -> new column
+      if (headers.indexOf(k) === -1) {
+        sheet.getRange(1, headers.length + 1).setValue(k);
+        headers.push(k);
+      }
+    });
+
+    // a retry of the same submission (same sid) is accepted but not written twice
+    const sidCol = headers.indexOf("sid") + 1;
+    if (sheet.getLastRow() > 1) {
+      const ids = sheet.getRange(2, sidCol, sheet.getLastRow() - 1, 1).getValues().flat();
+      if (ids.indexOf(data.sid) !== -1) return json_({ ok: true, dup: true });
+    }
+
+    sheet.appendRow(headers.map(h => {
+      if (h === "Timestamp") return new Date();
+      let v = data[h] === undefined ? "" : String(data[h]);
+      if (/^[=+\-@]/.test(v)) v = "'" + v;           // block formula injection
+      return v.slice(0, 500);
+    }));
+    return json_({ ok: true });
+  } catch (err) {
+    return json_({ ok: false, error: String(err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Opening the web app URL only confirms it's live. It never returns any student data.
+function doGet() {
+  return json_({ ok: true, msg: "RIASEC endpoint is live" });
+}
+
+// ---------- Admin: Sheet menu + download window ----------
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu("RIASEC")
+    .addItem("Download reports", "openDownloader")
+    .addToUi();
+}
+
+function openDownloader() {
+  const html = HtmlService.createHtmlOutputFromFile("Download").setWidth(460).setHeight(400);
+  SpreadsheetApp.getUi().showModalDialog(html, "RIASEC reports");
+}
+
+// Called by the download window (only works for people who can open this Sheet)
+function getRows() {
+  const sheet = sheet_();
+  if (sheet.getLastRow() < 2) return [];
+  const values = sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn()).getValues();
+  const headers = values.shift().map(String);
+  const tz = Session.getScriptTimeZone();
+  return values.map(v => {
+    const o = {};
+    headers.forEach((h, i) => {
+      if (!h || /^q\d+$/.test(h)) return;            // raw answers are not needed for reports
+      o[h] = v[i] instanceof Date ? Utilities.formatDate(v[i], tz, "yyyy-MM-dd HH:mm") : v[i];
+    });
+    return o;
+  }).filter(o => o.sid);
+}
+
+function getTemplate() {
+  const m = String(TEMPLATE_FILE).match(/[-\w]{25,}/);
+  if (!m) throw new Error("Set TEMPLATE_FILE at the top of Code.gs to your template.docx link.");
+  const blob = DriveApp.getFileById(m[0]).getBlob();
+  if (blob.getContentType() !== MimeType.MICROSOFT_WORD)
+    throw new Error("TEMPLATE_FILE must be the .docx file itself, not a Google Doc.");
+  return Utilities.base64Encode(blob.getBytes());
+}
+
+function markDownloaded(sids) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sheet = sheet_();
+    const headers = headers_(sheet);
+    let col = headers.indexOf(DL_COL) + 1;
+    if (!col) { col = headers.length + 1; sheet.getRange(1, col).setValue(DL_COL); }
+    const n = sheet.getLastRow() - 1;
+    if (n < 1) return;
+    const ids = sheet.getRange(2, headers.indexOf("sid") + 1, n, 1).getValues().flat();
+    const range = sheet.getRange(2, col, n, 1);
+    const cur = range.getValues();
+    const want = new Set(sids), now = new Date();
+    ids.forEach((id, i) => { if (want.has(id)) cur[i][0] = now; });
+    range.setValues(cur);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------- helpers ----------
+function sheet_() { return SpreadsheetApp.getActiveSpreadsheet().getSheets()[0]; }
+function headers_(sheet) {
+  if (sheet.getLastColumn() === 0) return [];
+  return sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
+}
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
