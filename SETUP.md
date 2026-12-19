@@ -1,6 +1,10 @@
 # Setup checklist
 
-Do these in order. Until step 9, the live RIASEC test behaves exactly as it did before.
+Do these in order. Until step 9, students see the live RIASEC test behave exactly as before.
+
+**Staff menu already changed.** Pushing the code updated the Sheet's menu at once: "RIASEC" is now **Career Reports**.
+The old Word download is under Career Reports > Admin > Old Word reports (RIASEC), and it will ask for the new
+permissions (step 4) before it runs.
 
 **Where things stand**
 
@@ -16,6 +20,8 @@ Do these in order. Until step 9, the live RIASEC test behaves exactly as it did 
 1. **Put the renderer on GitHub.** The account `parthchapper` gets "Repository not found" for `REPORT_RENDERER`.
    - Sign in as `parthchapper` and look at https://github.com/mycareerhorizons/REPORT_RENDERER/invitations. Accept the invitation if there is one.
    - If there is none, the owner adds it: `REPORT_RENDERER` > Settings > Collaborators > Add people > `parthchapper`.
+   - A backup of the same commits is `REPORT_RENDERER.bundle` in the `MOM tests` folder
+     (`git clone REPORT_RENDERER.bundle REPORT_RENDERER` restores it).
    - Then, in PowerShell: `git -C C:\Users\chapp\ch\REPORT_RENDERER push -u origin main`
    - Check the repository is **Private**.
 2. **Test the renderer on GitHub** (it has only run on Windows so far): `REPORT_RENDERER` > Actions > render > Run workflow > tick **test_mode** > Run.

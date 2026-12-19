@@ -9,6 +9,7 @@ Setup steps for a person are in [SETUP.md](SETUP.md).
 | Renderer pushed to `REPORT_RENDERER` | GitHub answers "Repository not found" for the account used. It was not put in this public repo instead | SETUP 1 |
 | Workflow run on GitHub (`gh workflow run`, test mode) | Needs the line above; `gh` is also not installed. **Rendering has only been tested on Windows, not Linux** | SETUP 2 |
 | Pull request for `v2` | No `gh`, and the browser connection failed | SETUP 12 |
+| Staff menu in the Sheet | Already changed by `clasp push` (menus run the latest code, not the deployed version) | SETUP, top |
 | Redeploy of the web app | The new code needs new Google permissions; deploying before the owner approves them would break live submissions | SETUP 4 and 9 |
 | Anything inside real Google (Sheet, dialogs, checkboxes, `onEdit`, Drive, GitHub dispatch) | Needs the Authorize click. Tested only against in-memory stand-ins (`backend/test/fake_gas.js`) | SETUP 11 |
 | GitHub Pages on `OCEAN_TEST`, `Work_Values_TEST` | Off; only the owner can turn it on | SETUP 3 |

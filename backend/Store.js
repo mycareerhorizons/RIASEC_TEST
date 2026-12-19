@@ -73,8 +73,13 @@ function findStudent_(client, email) {
     .filter(r => normCode(r.client) === client && normEmail(r.email) === email)[0] || null;
 }
 
-function seenSid_(sid) {
-  return Object.keys(TESTS).some(t => table_(TESTS[t].log).rows().some(r => String(r.sid) === sid));
+/** Reads only the sid column of this test's log, to keep the lock short when a whole class finishes. */
+function seenSid_(test, sid) {
+  const sheet = sheetByName_(TESTS[test].log);
+  const n = sheet.getLastRow() - 1;
+  if (n < 1) return false;
+  const col = headers_(TESTS[test].log).indexOf('sid') + 1;
+  return sheet.getRange(2, col, n, 1).getValues().some(r => String(r[0]) === sid);
 }
 
 function addReview_(client, a, b, reason) {
@@ -97,7 +102,7 @@ function addReview_(client, a, b, reason) {
  */
 function saveSubmission_(sub) {
   const cfg = TESTS[sub.test], d = sub.details;
-  if (seenSid_(sub.sid)) return { ok: true, dup: true };
+  if (seenSid_(sub.test, sub.sid)) return { ok: true, dup: true };
   const scores = scoreTest(sub.test, sub.answers);
   const mismatch = !!sub.pageScores && cfg.order.some(k =>
     sub.pageScores[k] !== undefined && sub.pageScores[k] !== '' && Number(sub.pageScores[k]) !== scores[k]);
