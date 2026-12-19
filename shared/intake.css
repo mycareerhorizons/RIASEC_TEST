@@ -1,0 +1,14 @@
+/* Additions to the book page's .intro panel for the shared details form. */
+.intro select, .intro textarea {
+  font: inherit; padding: 9px 10px; border: 1px solid var(--gold); border-radius: 5px;
+  background: #f6eee2; color: var(--ink); width: 100%;
+}
+.intro textarea { resize: vertical; }
+.intro select:focus-visible, .intro textarea:focus-visible { outline: 3px solid var(--leather); outline-offset: 1px; }
+.intro .count { font-size: 12px; font-weight: 400; color: var(--umber); align-self: flex-end; }
+.intro .stop { font-weight: 700; }
+.intro .linkish {
+  align-self: flex-start; background: none; border: 0; padding: 0; cursor: pointer;
+  font: inherit; font-size: 14px; color: var(--leather-deep); text-decoration: underline;
+}
+.intro button:disabled { opacity: .6; cursor: default; }
