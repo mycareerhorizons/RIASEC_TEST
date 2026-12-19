@@ -322,7 +322,8 @@ test('Finish client removes TEST-A everywhere, leaves TEST-B, and blocks the old
   }
   assert.strictEqual(students(env).length, 1);
   assert.ok([...env.files.values()].filter(f => f.name === 'a.pdf').every(f => f.isTrashed()));
-  assert.ok([...env.files.values()].filter(f => f.name.startsWith('job-')).every(f => f.trashed));
+  const live = [...env.files.values()].filter(f => f.name.startsWith('job-') && !f.trashed);
+  assert.deepStrictEqual(live.map(f => JSON.parse(f.bytes).client.code), ['TEST-B'], 'only TEST-B still has a job file');
   assert.strictEqual(env.post(payload('RIASEC')).ok, false);
   assert.strictEqual(env.post({ action: 'lookup', client: 'TEST-A', email: 'sam@example.com' }).clientValid, false);
   assert.strictEqual(env.post({ action: 'upload', job_id: id, key: KEY, kind: 'zip', name: 'z', b64: 'AA==' }).ok, false);
