@@ -80,7 +80,10 @@ Do the whole of sections B and C from that account.
 ## Updating the Apps Script later
 
 ```
-cd C:\Users\chapp\ch\RIASEC_TEST\backend
+cd C:\Users\chapp\ch\RIASEC_TEST
+git checkout main
+git pull
+cd backend
 clasp.cmd login                # as the Sheet owner
 # .clasp.json already exists here; on another PC copy .clasp.json.example and paste the Script ID
 # (Extensions > Apps Script > Project Settings)
@@ -88,3 +91,10 @@ clasp.cmd push -f
 ```
 
 Then repeat step 9 (new version of the existing deployment). The script as it was before this work is in `backend/legacy/`.
+
+## How busy it can get
+
+- Saves go into the Sheet one at a time. If too many students finish together, the page keeps retrying by itself.
+- A finished test stays on the student's device until the Sheet confirms it. If the tab was closed, opening any of the
+  three tests on that device and browser sends it. It is deleted once saved, or after 14 days.
+- After changing a file in `shared/`, raise `?v=` in `tools/build_pages.py` and rebuild all three pages.

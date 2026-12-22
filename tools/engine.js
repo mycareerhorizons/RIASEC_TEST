@@ -15,7 +15,8 @@
   let started = false;
   let info = {};
   let sid = newSid();
-  let saveState = "idle";   // idle | saving | saved | error | closed
+  let saveState = "idle";   // idle | saving | waiting (will retry) | saved | error (still retrying) | closed
+  let tries = 0, retryTimer = 0;
 
   const top = document.getElementById("top");
   const under = document.getElementById("under");
@@ -64,25 +65,37 @@
     return p;
   }
   function saveHTML() {
-    if (saveState === "saving") return "<span>Saving your answers…</span>";
+    if (saveState === "saving" || saveState === "waiting") return "<span>Saving your answers… Please keep this page open.</span>";
     if (saveState === "saved")  return '<span class="ok">✓ Your answers have been submitted.</span>';
     if (saveState === "closed") return '<span class="bad">This programme has closed, so your answers could not be saved. Please tell your counsellor.</span>';
-    if (saveState === "error")  return '<span class="bad">Couldn’t save your answers.</span><button class="restart retry" type="button">Try again</button>';
+    if (saveState === "error")  return '<span class="bad">Couldn’t save your answers yet. Keep this page open: we’ll keep trying.</span><button class="restart retry" type="button">Try again</button>';
     return "";
   }
   function updateSaveUI() { document.querySelectorAll(".savebox").forEach(el => { el.innerHTML = saveHTML(); }); }
   async function submitResult() {
     if (saveState === "saving" || saveState === "saved") return;
+    clearTimeout(retryTimer);
     saveState = "saving"; updateSaveUI();
+    const p = payload();
+    CHSubmit.hold(p);   // kept on this device until the web app confirms it
+    let done = "";
     try {
-      // the sid makes retries safe (server de-dupes)
-      const j = await CHSubmit.post(SCRIPT_URL, payload());
-      if (j.ok) saveState = "saved";
-      else if (j.error === "client closed") { saveState = "closed"; CHIntake.forget(info.client); }
-      else saveState = "error";
-    } catch (err) { saveState = "error"; }
+      const j = await CHSubmit.send(SCRIPT_URL, p);
+      if (j.ok) done = "saved";
+      else if (j.error === "client closed") { done = "closed"; CHIntake.forget(info.client); }
+    } catch (err) {}
+    if (done) { saveState = done; tries = 0; }
+    else {
+      tries += 1;
+      saveState = tries > 3 ? "error" : "waiting";
+      retryTimer = setTimeout(submitResult, CHSubmit.delay(tries));
+    }
     persist(); updateSaveUI();
   }
+  window.addEventListener("beforeunload", e => {
+    if (idx >= N && ["saving", "waiting", "error"].includes(saveState)) { e.preventDefault(); e.returnValue = ""; }
+  });
+  window.addEventListener("online", () => { if (["waiting", "error"].includes(saveState)) submitResult(); });
 
   function pageHTML(i) {
     if (i >= N) return resultsHTML();
@@ -224,8 +237,10 @@
 
   if (loadSaved()) {
     showTest();
+    CHSubmit.flush(SCRIPT_URL, sid);
     if (idx >= N && saveState !== "saved") submitResult();
   } else {
+    CHSubmit.flush(SCRIPT_URL);
     CHIntake.start({ el: introEl, scriptUrl: SCRIPT_URL, onReady: who => {
       info = who; sid = newSid(); saveState = "idle";
       persist(); showTest();

@@ -147,14 +147,15 @@ TESTS = {
 }
 
 LOCAL = """<link rel="stylesheet" href="shared/intake.css">
-<script src="shared/submit.js"></script>
-<script src="shared/intake.js"></script>"""
-# Shared files come from the RIASEC site; the copy in this repo is used until that site has them.
+<script src="shared/submit.js?v=2"></script>
+<script src="shared/intake.js?v=2"></script>"""
+# Shared files come from the RIASEC site; the copy in this repo is used if that site is missing them or has an older one.
+# Raise ?v= whenever a shared file changes, so browsers do not mix an old copy with a new page.
 REMOTE = f"""<link rel="stylesheet" href="{PAGES}intake.css" onerror="this.onerror=null;this.href='shared/intake.css'">
-<script src="{PAGES}submit.js"></script>
-<script>window.CHSubmit || document.write('<script src="shared/submit.js"><\\/script>')</script>
-<script src="{PAGES}intake.js"></script>
-<script>window.CHIntake || document.write('<script src="shared/intake.js"><\\/script>')</script>"""
+<script src="{PAGES}submit.js?v=2"></script>
+<script>(window.CHSubmit && CHSubmit.hold) || document.write('<script src="shared/submit.js?v=2"><\\/script>')</script>
+<script src="{PAGES}intake.js?v=2"></script>
+<script>window.CHIntake || document.write('<script src="shared/intake.js?v=2"><\\/script>')</script>"""
 
 
 def page(test, shared):

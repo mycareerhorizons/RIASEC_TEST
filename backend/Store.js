@@ -33,11 +33,36 @@ function table_(name) {
       sheet.appendRow(headers.map(h => cell_(obj[h])));
       return sheet.getLastRow();
     },
-    set: function (row, obj) {
-      Object.keys(obj).forEach(k => {
-        const c = headers.indexOf(k) + 1;
-        if (c) sheet.getRange(row, c).setValue(cell_(obj[k]));
+    /** One row as an object. */
+    get: function (row) {
+      const v = sheet.getRange(row, 1, 1, headers.length).getValues()[0];
+      const o = { _row: row };
+      headers.forEach((h, j) => { o[h] = v[j]; });
+      return o;
+    },
+    /** Every row, but only the named columns, which must sit side by side. Much less to read than rows(). */
+    slim: function (names) {
+      const n = sheet.getLastRow() - 1;
+      const cols = names.map(k => headers.indexOf(k));
+      const first = Math.min.apply(null, cols), last = Math.max.apply(null, cols);
+      if (first < 0) throw new Error('Missing column in "' + name + '": ' + names[cols.indexOf(-1)]);
+      if (n < 1) return [];
+      return sheet.getRange(2, first + 1, n, last - first + 1).getValues().map((v, i) => {
+        const o = { _row: i + 2 };
+        names.forEach((k, j) => { o[k] = v[cols[j] - first]; });
+        return o;
       });
+    },
+    /** Writes only the given columns; neighbouring columns go in one call. */
+    set: function (row, obj) {
+      const cols = Object.keys(obj).filter(k => headers.indexOf(k) !== -1)
+        .map(k => ({ c: headers.indexOf(k) + 1, v: cell_(obj[k]) })).sort((a, b) => a.c - b.c);
+      for (let i = 0; i < cols.length;) {
+        let j = i + 1;
+        while (j < cols.length && cols[j].c === cols[j - 1].c + 1) j++;
+        sheet.getRange(row, cols[i].c, 1, j - i).setValues([cols.slice(i, j).map(x => x.v)]);
+        i = j;
+      }
     },
     /** Deletes matching rows (bottom up) and returns how many. */
     remove: function (pred) {
@@ -69,8 +94,10 @@ function activeClient_(code) {
 
 function findStudent_(client, email) {
   if (!email) return null;
-  return table_(TAB.STUDENTS).rows()
-    .filter(r => normCode(r.client) === client && normEmail(r.email) === email)[0] || null;
+  const t = table_(TAB.STUDENTS);
+  const hit = t.slim(['client', 'email'])
+    .filter(r => normEmail(r.email) === email && normCode(r.client) === client)[0];
+  return hit ? t.get(hit._row) : null;
 }
 
 /** Reads only the sid column of this test's log, to keep the lock short when a whole class finishes. */
@@ -127,11 +154,11 @@ function saveSubmission_(sub) {
     students.set(row._row, patch);
   } else {
     row = Object.assign({ client: sub.client, 'first seen': now, 'last updated': now, 'row id': Utilities.getUuid() }, d, block);
-    const others = students.rows().filter(r => normCode(r.client) === sub.client);
-    students.append(row);
     // Imported rows have no email, so there is nothing to tell them apart by: only flag real email clashes.
-    others.filter(r => d.email && normEmail(r.email) && similarName(r.name, d.name))
-      .forEach(r => addReview_(sub.client, r, row, 'Similar name, different email'));
+    const alike = d.email ? students.slim(['client', 'email', 'name'])
+      .filter(r => normCode(r.client) === sub.client && normEmail(r.email) && similarName(r.name, d.name)) : [];
+    students.append(row);
+    alike.forEach(r => addReview_(sub.client, students.get(r._row), row, 'Similar name, different email'));
   }
   if (mismatch) addReview_(sub.client, row, null, sub.test + ' score mismatch (backend score stored)');
   return { ok: true };

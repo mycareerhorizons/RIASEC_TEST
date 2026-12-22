@@ -370,3 +370,23 @@ test('check settings and authorize', () => {
   assert.match(env.call('settingsReport_'), /RENDER_KEY, GITHUB_TOKEN, RENDERER_REPO/);
   env.call('authorize');
 });
+
+test('a save stays cheap with 3,000 students in the Sheet, and touches only its own columns', () => {
+  const env = setup();
+  const sheet = env.sheet('Students'), head = sheet.cells[0];
+  for (let i = 0; i < 3000; i++) {
+    const o = { client: 'TEST-A', email: 's' + i + '@example.com', name: 'Zed' + i + ' Q' + i * 7, 'row id': 'r' + i, 'PDF link': 'keep' };
+    sheet.cells.push(head.map(h => (o[h] === undefined ? '' : o[h])));
+  }
+  sheet.maxRows = 5000;
+  let cells = 0, calls = 0;
+  const real = sheet.getRange.bind(sheet);
+  sheet.getRange = (r, c, nr = 1, nc = 1) => { calls++; cells += nr * nc; return real(r, c, nr, nc); };
+  assert.ok(env.post(payload('OCEAN', { email: 's2999@example.com' })).ok);
+  assert.ok(calls <= 12, 'calls: ' + calls);
+  assert.ok(cells <= 7000, 'cells: ' + cells);
+  const row = sheet.objects()[2999];
+  assert.strictEqual(row['OCEAN O'], 15);
+  assert.strictEqual(row['PDF link'], 'keep');
+  assert.strictEqual(sheet.objects().length, 3000);
+});

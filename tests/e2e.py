@@ -103,6 +103,15 @@ def answer_all(page, answers):
     expect(page.locator(".results")).to_be_visible()
 
 
+def fail_for_a_while(page):
+    """Run through the quiet retries until the page admits it could not save."""
+    for _ in range(12):
+        page.wait_for_timeout(150)
+        if page.locator(".savebox .bad").count():
+            return
+        page.clock.run_for(30000)
+
+
 def case(name):
     def wrap(fn):
         def run(*args):
@@ -209,9 +218,12 @@ def retry(browser, server, test):
     screen1(page, "Sam Example", "sam@example.com")
     screen2(page)
     answer_all(page, [2] * SITES[test][2])
+    fail_for_a_while(page)
     expect(page.locator(".savebox .bad")).to_contain_text("Couldn’t save")
     assert not server.students()
+    page.once("dialog", lambda dialog: dialog.accept())  # "leave this page?" while the answers are unsaved
     page.reload()
+    fail_for_a_while(page)
     expect(page.locator(".savebox .bad")).to_contain_text("Couldn’t save")
     d.net = "ok"
     page.get_by_role("button", name="Try again").click()
@@ -219,6 +231,55 @@ def retry(browser, server, test):
     log = server.tabs()["Log_" + test]
     assert len(server.students()) == 1 and len(log) == 1
     assert len({s["sid"] for s in d.sent if s["action"] == "submit"}) == 1
+
+
+@case("busy web app: the page saves by itself, once, with no click")
+def auto_retry(browser, server, test):
+    d = Device(browser, server)
+    d.net = "submit-down"
+    page = d.open(test)
+    screen1(page, "Sam Example", "sam@example.com")
+    screen2(page)
+    answer_all(page, [2] * SITES[test][2])
+    expect(page.locator(".savebox")).to_contain_text("keep this page open")
+    page.wait_for_timeout(200)
+    d.net = "ok"
+    page.clock.run_for(8000)
+    expect(page.locator(".savebox .ok")).to_be_visible()
+    assert len(server.tabs()["Log_" + test]) == 1
+    assert "ch_outbox_" not in page.evaluate("JSON.stringify(localStorage)")
+    assert not page.errors, page.errors
+
+
+@case("tab closed before saving: opening any of the three tests later sends it")
+def outbox(browser, server, test):
+    d = Device(browser, server)
+    d.net = "submit-down"
+    page = d.open(test)
+    screen1(page, "Sam Example", "sam@example.com")
+    screen2(page, dream="To fly")
+    answer_all(page, [2] * SITES[test][2])
+    page.wait_for_timeout(200)
+    page.close()
+    assert not server.students()
+    d.net = "ok"
+    other = d.open("OCEAN" if test != "OCEAN" else "RIASEC")
+    expect(other.locator("#intro")).to_be_visible()
+    other.wait_for_function("!JSON.stringify(localStorage).includes('ch_outbox_')")
+    rows = server.students()
+    assert len(rows) == 1 and rows[0]["dream"] == "To fly" and len(server.tabs()["Log_" + test]) == 1
+
+
+@case("an older cached submit.js from the RIASEC site: the local copy takes over")
+def old_shared(browser, server, test):
+    d = Device(browser, server)
+    d.ctx.route("**/RIASEC_TEST/shared/submit.js*", lambda r: r.fulfill(
+        status=200, content_type="text/javascript", body="window.CHSubmit={post(){}}"))
+    page = d.open(test)
+    screen1(page, "Sam Example", "sam@example.com")
+    screen2(page)
+    answer_all(page, [3] * SITES[test][2])
+    expect(page.locator(".savebox .ok")).to_be_visible()
 
 
 @case("old script still deployed: page says it is not open, nothing is sent to it but the lookup")
@@ -249,6 +310,8 @@ def small_screen(browser, server, test):
         screen1(page, "Sam Example", f"{net}@example.com")
         screen2(page)
         answer_all(page, [5] * SITES[test][2])
+        if net != "ok":
+            fail_for_a_while(page)
         target = page.locator(".savebox .ok" if net == "ok" else ".savebox .retry")
         expect(target).to_be_visible()
         book, box = page.locator(".book").bounding_box(), target.bounding_box()
@@ -285,8 +348,8 @@ def main():
             for test in SITES:
                 if ONLY and test != ONLY:
                     continue
-                for fn in (new_student, returning, bad_client, lookup_down, retry, old_backend, fallback, small_screen, scoring):
-                    if test == "RIASEC" and fn is fallback:  # RIASEC serves its own shared files
+                for fn in (new_student, returning, bad_client, lookup_down, retry, auto_retry, outbox, old_shared, old_backend, fallback, small_screen, scoring):
+                    if test == "RIASEC" and fn in (fallback, old_shared):  # RIASEC serves its own shared files
                         continue
                     server.req("/__reset", "{}")
                     fn(browser, server, test)
