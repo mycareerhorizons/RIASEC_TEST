@@ -5,7 +5,7 @@ window.CHSubmit = (function () {
   "use strict";
   const BOX = "ch_outbox_";
   // Firebase project ID for the overflow. Empty = off. It is not a secret: firestore.rules only lets a page add a result.
-  const FIREBASE_PROJECT = "";
+  const FIREBASE_PROJECT = "career-horizons";
   const OVERFLOW_MS = 5 * 60 * 1000;   // how long to wait for the Sheet before using Firebase
   const KEEP_MS = 14 * 24 * 3600 * 1000;
 
