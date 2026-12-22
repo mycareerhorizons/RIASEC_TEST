@@ -33,6 +33,12 @@ function table_(name) {
       sheet.appendRow(headers.map(h => cell_(obj[h])));
       return sheet.getLastRow();
     },
+    appendMany: function (list) {
+      if (!list.length) return;
+      const from = sheet.getLastRow() + 1, extra = from + list.length - 1 - sheet.getMaxRows();
+      if (extra > 0) sheet.insertRowsAfter(sheet.getMaxRows(), extra);
+      sheet.getRange(from, 1, list.length, headers.length).setValues(list.map(o => headers.map(h => cell_(o[h]))));
+    },
     /** One row as an object. */
     get: function (row) {
       const v = sheet.getRange(row, 1, 1, headers.length).getValues()[0];
@@ -123,45 +129,97 @@ function addReview_(client, a, b, reason) {
   });
 }
 
-/**
- * Store one validated submission. Call inside a lock.
- * sub: { test, client, sid, details, answers, pageScores, when }
- */
-function saveSubmission_(sub) {
-  const cfg = TESTS[sub.test], d = sub.details;
-  if (seenSid_(sub.test, sub.sid)) return { ok: true, dup: true };
-  const scores = scoreTest(sub.test, sub.answers);
+/** Scores one submission and lays out its log row and its block of Students columns. */
+function layOut_(sub) {
+  const cfg = TESTS[sub.test], d = sub.details, scores = scoreTest(sub.test, sub.answers), now = sub.when || new Date();
   const mismatch = !!sub.pageScores && cfg.order.some(k =>
     sub.pageScores[k] !== undefined && sub.pageScores[k] !== '' && Number(sub.pageScores[k]) !== scores[k]);
-  const now = sub.when || new Date();
-
   const log = { timestamp: now, sid: sub.sid, client: sub.client, email: d.email, name: d.name };
   sub.answers.forEach((a, i) => { log['q' + (i + 1)] = a; });
-  cfg.order.forEach(k => { log[cfg.column(k)] = scores[k]; });
-  table_(cfg.log).append(log);
-
   const block = {};
-  cfg.order.forEach(k => { block[cfg.column(k)] = scores[k]; });
+  cfg.order.forEach(k => { log[cfg.column(k)] = block[cfg.column(k)] = scores[k]; });
   block[cfg.date] = now;
   Object.assign(block, sub.extra || {});
   if (sub.test === 'RIASEC') Object.assign(block, riasecCode(scores));
+  return { log: log, block: block, now: now, mismatch: mismatch };
+}
 
-  const students = table_(TAB.STUDENTS);
+/** What to change on a student's existing row. Details are only ever filled in, never overwritten. */
+function patchFor_(row, d, x) {
+  const patch = Object.assign({ 'last updated': x.now }, x.block);
+  ['name'].concat(DETAIL_FIELDS).forEach(k => { if (row[k] === '' && d[k]) patch[k] = d[k]; });
+  return patch;
+}
+
+function newStudent_(sub, x) {
+  return Object.assign({ client: sub.client, 'first seen': x.now, 'last updated': x.now, 'row id': Utilities.getUuid() },
+    sub.details, x.block);
+}
+
+const ALIKE = 'Similar name, different email';
+function mismatchReason_(test) { return test + ' score mismatch (backend score stored)'; }
+
+/**
+ * Store one validated submission. Call inside a lock.
+ * sub: { test, client, sid, details, answers, pageScores, when }
+ * The log row goes last: it marks the sid as done, so a save cut short is simply repeated.
+ */
+function saveSubmission_(sub) {
+  const d = sub.details;
+  if (seenSid_(sub.test, sub.sid)) return { ok: true, dup: true };
+  const x = layOut_(sub), students = table_(TAB.STUDENTS);
   let row = findStudent_(sub.client, d.email);
   if (row) {
-    const patch = Object.assign({ 'last updated': now }, block);
-    ['name'].concat(DETAIL_FIELDS).forEach(k => { if (row[k] === '' && d[k]) patch[k] = d[k]; });
-    students.set(row._row, patch);
+    students.set(row._row, patchFor_(row, d, x));
   } else {
-    row = Object.assign({ client: sub.client, 'first seen': now, 'last updated': now, 'row id': Utilities.getUuid() }, d, block);
+    row = newStudent_(sub, x);
     // Imported rows have no email, so there is nothing to tell them apart by: only flag real email clashes.
     const alike = d.email ? students.slim(['client', 'email', 'name'])
       .filter(r => normCode(r.client) === sub.client && normEmail(r.email) && similarName(r.name, d.name)) : [];
     students.append(row);
-    alike.forEach(r => addReview_(sub.client, students.get(r._row), row, 'Similar name, different email'));
+    alike.forEach(r => addReview_(sub.client, students.get(r._row), row, ALIKE));
   }
-  if (mismatch) addReview_(sub.client, row, null, sub.test + ' score mismatch (backend score stored)');
+  if (x.mismatch) addReview_(sub.client, row, null, mismatchReason_(sub.test));
+  table_(TESTS[sub.test].log).append(x.log);
   return { ok: true };
+}
+
+/** Same rules as saveSubmission_ for many at once: reads each tab once and writes in blocks. Call inside a lock. */
+function saveMany_(subs) {
+  const open = {}, seen = {}, logs = {}, byKey = {}, reviews = [], fresh = [], changed = {};
+  table_(TAB.CLIENTS).rows().forEach(c => { if (String(c.status).trim() !== 'Finished') open[normCode(c.code)] = true; });
+  const students = table_(TAB.STUDENTS), rows = students.rows();
+  rows.forEach(r => {
+    const e = normEmail(r.email), k = normCode(r.client) + '|' + e;
+    if (e && !byKey[k]) byKey[k] = r;
+  });
+  subs.forEach(sub => {
+    const d = sub.details, t = sub.test;
+    if (!sub.client || !open[sub.client]) return; // client finished or unknown: not kept
+    if (!seen[t]) { seen[t] = {}; logs[t] = []; table_(TESTS[t].log).slim(['sid']).forEach(r => { seen[t][String(r.sid)] = true; }); }
+    if (seen[t][sub.sid]) return;
+    seen[t][sub.sid] = true;
+    const x = layOut_(sub), k = sub.client + '|' + d.email;
+    let row = byKey[k];
+    if (row) {
+      const patch = patchFor_(row, d, x);
+      Object.assign(row, patch);
+      if (row._row) changed[row._row] = Object.assign(changed[row._row] || {}, patch);
+    } else {
+      row = newStudent_(sub, x);
+      students.headers.forEach(h => { if (row[h] === undefined) row[h] = ''; });
+      rows.forEach(r => {
+        if (normCode(r.client) === sub.client && normEmail(r.email) && similarName(r.name, d.name)) reviews.push([sub.client, r, row, ALIKE]);
+      });
+      rows.push(row); fresh.push(row); byKey[k] = row;
+    }
+    if (x.mismatch) reviews.push([sub.client, row, null, mismatchReason_(t)]);
+    logs[t].push(x.log);
+  });
+  Object.keys(changed).forEach(n => students.set(Number(n), changed[n]));
+  students.appendMany(fresh);
+  reviews.forEach(r => addReview_(r[0], r[1], r[2], r[3]));
+  Object.keys(logs).forEach(t => table_(TESTS[t].log).appendMany(logs[t]));
 }
 
 /** Act on a ticked Merge / Keep apart box in Review. */

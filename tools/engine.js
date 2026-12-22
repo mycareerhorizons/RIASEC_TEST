@@ -16,7 +16,8 @@
   let info = {};
   let sid = newSid();
   let saveState = "idle";   // idle | saving | waiting (will retry) | saved | error (still retrying) | closed
-  let tries = 0, retryTimer = 0;
+  let tries = 0, retryTimer = 0, tick = 0;
+  let since = 0, overflowAt = 0, overflowing = false;   // since: when this student finished
 
   const top = document.getElementById("top");
   const under = document.getElementById("under");
@@ -34,7 +35,7 @@
   function store() { try { return window.sessionStorage; } catch (e) { return null; } }
   function persist() {
     const st = store(); if (!st) return;
-    try { st.setItem(STORE_KEY, JSON.stringify({ info, answers, idx, sid, saved: saveState === "saved" })); } catch (e) {}
+    try { st.setItem(STORE_KEY, JSON.stringify({ info, answers, idx, sid, since, saved: saveState === "saved" })); } catch (e) {}
   }
   function loadSaved() {
     const st = store(); if (!st || !CLIENT) return false;
@@ -43,7 +44,7 @@
       if (!d || !Array.isArray(d.answers) || d.answers.length !== N || !d.info) return false;
       info = d.info; answers = d.answers.map(x => +x || 0);
       idx = Math.min(Math.max(+d.idx || 0, 0), N);
-      sid = d.sid || sid; saveState = d.saved ? "saved" : "idle";
+      sid = d.sid || sid; since = +d.since || 0; saveState = d.saved ? "saved" : "idle";
       return !!info.email;
     } catch (e) { return false; }
   }
@@ -64,36 +65,65 @@
     answers.forEach((a, i) => { p["q" + (i + 1)] = a; });
     return p;
   }
+  const unsaved = () => ["saving", "waiting", "error"].includes(saveState);
+  function clock() {
+    const s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
   function saveHTML() {
-    if (saveState === "saving" || saveState === "waiting") return "<span>Saving your answers… Please keep this page open.</span>";
-    if (saveState === "saved")  return '<span class="ok">✓ Your answers have been submitted.</span>';
+    if (saveState === "saved")  return '<span class="ok">✓ Your answers have been submitted. You can close this page.</span>';
     if (saveState === "closed") return '<span class="bad">This programme has closed, so your answers could not be saved. Please tell your counsellor.</span>';
-    if (saveState === "error")  return '<span class="bad">Couldn’t save your answers yet. Keep this page open: we’ll keep trying.</span><button class="restart retry" type="button">Try again</button>';
-    return "";
+    if (!unsaved()) return "";
+    return `<div class="saving"><b>Saving your answers. Do not close this page.</b>
+      <span class="timer" role="timer" aria-live="off">${clock()}</span>` + (saveState === "error"
+      ? '<span class="bad">Couldn’t save yet. We’ll keep trying.</span><button class="restart retry" type="button">Try again</button>'
+      : "<span>This can take a few minutes when many students finish together.</span>") + "</div>";
   }
   function updateSaveUI() { document.querySelectorAll(".savebox").forEach(el => { el.innerHTML = saveHTML(); }); }
+
+  function finishSave(state) {
+    if (!unsaved()) return;   // the Sheet and Firebase may both answer: the first one counts
+    saveState = state; tries = 0;
+    clearTimeout(retryTimer); clearInterval(tick);
+    persist(); updateSaveUI();
+  }
+  // Every second while unsaved: move the timer, and once the Sheet has had its 5 minutes, use Firebase.
+  async function onTick() {
+    document.querySelectorAll(".timer").forEach(el => { el.textContent = clock(); });
+    if (overflowing || Date.now() < overflowAt) return;
+    overflowing = true;
+    const ok = await CHSubmit.overflow(payload());
+    overflowing = false;
+    if (ok) return finishSave("saved");
+    overflowAt = Date.now() + 20000;
+    if (saveState === "waiting") { saveState = "error"; updateSaveUI(); }
+  }
   async function submitResult() {
     if (saveState === "saving" || saveState === "saved") return;
     clearTimeout(retryTimer);
-    saveState = "saving"; updateSaveUI();
+    if (!since) since = Date.now();
+    if (!tick) {
+      // a few seconds' spread, so a whole hall does not reach Firebase in the same instant
+      overflowAt = since + CHSubmit.OVERFLOW_MS + Math.random() * 15000;
+      tick = setInterval(onTick, 1000);
+    }
+    const late = saveState === "error";
+    saveState = "saving"; persist(); updateSaveUI();
     const p = payload();
-    CHSubmit.hold(p);   // kept on this device until the web app confirms it
-    let done = "";
+    CHSubmit.hold(p);   // kept on this device until it is safely saved
     try {
       const j = await CHSubmit.send(SCRIPT_URL, p);
-      if (j.ok) done = "saved";
-      else if (j.error === "client closed") { done = "closed"; CHIntake.forget(info.client); }
+      if (j.ok) return finishSave("saved");
+      if (j.error === "client closed") { CHIntake.forget(info.client); return finishSave("closed"); }
     } catch (err) {}
-    if (done) { saveState = done; tries = 0; }
-    else {
-      tries += 1;
-      saveState = tries > 3 ? "error" : "waiting";
-      retryTimer = setTimeout(submitResult, CHSubmit.delay(tries));
-    }
-    persist(); updateSaveUI();
+    if (!unsaved()) return;
+    tries += 1;
+    saveState = late || Date.now() > since + CHSubmit.OVERFLOW_MS + 20000 ? "error" : "waiting";
+    retryTimer = setTimeout(submitResult, CHSubmit.delay(tries));
+    updateSaveUI();
   }
   window.addEventListener("beforeunload", e => {
-    if (idx >= N && ["saving", "waiting", "error"].includes(saveState)) { e.preventDefault(); e.returnValue = ""; }
+    if (idx >= N && unsaved()) { e.preventDefault(); e.returnValue = ""; }
   });
   window.addEventListener("online", () => { if (["waiting", "error"].includes(saveState)) submitResult(); });
 
@@ -131,8 +161,8 @@
       <div class="running"><span>${TITLE}</span><span>Final folio</span></div>
       <div class="body results compact">
         <p class="qnum">All ${N} statements answered</p>
-        ${headline(sc)}
         <div class="savebox" aria-live="polite">${saveHTML()}</div>
+        ${headline(sc)}
         <ul class="tally">${sc.totals.map(x => `<li><span>${NAMES[x.k]}</span><b>${x.t}</b></li>`).join("")}</ul>
         ${tieNote}
         ${ALLOW_RESTART ? '<button class="restart" id="restart">Start again</button>' : ""}
@@ -242,7 +272,7 @@
   } else {
     CHSubmit.flush(SCRIPT_URL);
     CHIntake.start({ el: introEl, scriptUrl: SCRIPT_URL, onReady: who => {
-      info = who; sid = newSid(); saveState = "idle";
+      info = who; sid = newSid(); since = 0; saveState = "idle";
       persist(); showTest();
     } });
   }

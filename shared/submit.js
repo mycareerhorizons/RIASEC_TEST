@@ -4,6 +4,9 @@
 window.CHSubmit = (function () {
   "use strict";
   const BOX = "ch_outbox_";
+  // Firebase project ID for the overflow. Empty = off. It is not a secret: firestore.rules only lets a page add a result.
+  const FIREBASE_PROJECT = "";
+  const OVERFLOW_MS = 5 * 60 * 1000;   // how long to wait for the Sheet before using Firebase
   const KEEP_MS = 14 * 24 * 3600 * 1000;
 
   // text/plain keeps this a "simple" request (no CORS preflight). Throws on network trouble or a non-JSON reply.
@@ -19,7 +22,9 @@ window.CHSubmit = (function () {
   }
 
   function hold(payload) {
-    try { localStorage.setItem(BOX + payload.sid, JSON.stringify({ at: Date.now(), payload })); } catch (e) {}
+    try {
+      if (!localStorage.getItem(BOX + payload.sid)) localStorage.setItem(BOX + payload.sid, JSON.stringify({ at: Date.now(), payload }));
+    } catch (e) {}
   }
   function drop(sid) { try { localStorage.removeItem(BOX + sid); } catch (e) {} }
   function waiting() {
@@ -42,16 +47,40 @@ window.CHSubmit = (function () {
     return j;
   }
 
+  // Leave the test in Firebase; the Sheet collects it within minutes. True once Firebase has it.
+  async function overflow(payload) {
+    if (!FIREBASE_PROJECT) return false;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const res = await fetch("https://firestore.googleapis.com/v1/projects/" + FIREBASE_PROJECT +
+        "/databases/(default)/documents/submissions?documentId=" + encodeURIComponent(payload.sid), {
+        method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fields: { body: { stringValue: JSON.stringify(payload) },
+          test: { stringValue: payload.test }, client: { stringValue: payload.client } } })
+      });
+      if (!res.ok && res.status !== 409) return false;   // 409: it is already there
+      drop(payload.sid);
+      return true;
+    } catch (e) {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // Tests left over from an earlier visit. exceptSid: the one the open page is already sending itself.
   async function flush(url, exceptSid) {
     for (const p of waiting()) {
       if (p.sid === exceptSid) continue;
-      try { await send(url, p); } catch (e) { return; }
+      let ok = false;
+      try { ok = (await send(url, p)).ok; } catch (e) {}
+      if (!ok) await overflow(p);
     }
   }
 
   // Seconds before the next try: 5, 10, 20, 40, then every 60, spread out so a whole class does not retry together.
   function delay(tries) { return Math.min(60, 5 * Math.pow(2, tries - 1)) * 1000 * (0.75 + Math.random() * 0.5); }
 
-  return { post, hold, send, flush, delay };
+  return { post, hold, send, overflow, flush, delay, OVERFLOW_MS };
 })();

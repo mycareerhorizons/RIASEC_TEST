@@ -1,0 +1,16 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Test pages may only drop off a finished test. Nobody can read, list, change or delete one from a browser.
+    match /submissions/{sid} {
+      allow create: if sid.matches('^[A-Za-z0-9-]{8,64}$')
+        && request.resource.data.keys().hasOnly(['body', 'test', 'client'])
+        && request.resource.data.keys().hasAll(['body', 'test', 'client'])
+        && request.resource.data.body is string
+        && request.resource.data.body.size() < 8000
+        && request.resource.data.test in ['RIASEC', 'OCEAN', 'WV']
+        && request.resource.data.client is string
+        && request.resource.data.client.matches('^[A-Z0-9_-]{1,40}$');
+    }
+  }
+}

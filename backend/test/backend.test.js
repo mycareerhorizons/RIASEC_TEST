@@ -390,3 +390,60 @@ test('a save stays cheap with 3,000 students in the Sheet, and touches only its 
   assert.strictEqual(row['PDF link'], 'keep');
   assert.strictEqual(sheet.objects().length, 3000);
 });
+
+const asDoc = (p, at) => ({ name: 'projects/demo/databases/(default)/documents/submissions/' + p.sid, createTime: at || '2026-12-22T10:00:00Z',
+  fields: { body: { stringValue: JSON.stringify(p) } } });
+
+test('importing many at once gives the same Sheet as saving one by one', () => {
+  const list = [payload('RIASEC', { dream: 'Fly' }, 2), payload('OCEAN', { email: 'SAM@example.com' }),
+    payload('WV', { email: 'sam.other@example.com' }), payload('RIASEC', { client: 'TEST-B', R: 1 }),
+    payload('RIASEC', {}, 5), payload('OCEAN', { name: 'Priya Testwell', email: 'priya@example.com', client: 'NOPE' })];
+  const plain = env => ['Students', 'Review', 'Log_RIASEC', 'Log_OCEAN', 'Log_WV'].map(t => env.sheet(t).objects().map(o => {
+    ['row id', 'row A id', 'row B id', 'timestamp', 'first seen', 'last updated', 'RIASEC date', 'OCEAN date', 'WV date'].forEach(k => delete o[k]);
+    return o;
+  }));
+  const one = setup(), many = setup();
+  // one student is already in the Sheet, the rest arrive together
+  [one, many].forEach(env => env.post({ ...payload('WV'), sid: 'sid-already-there' }));
+  list.forEach(p => one.post(p));
+  many.call('importDocs_', list.map((p, i) => asDoc(p, '2026-12-22T10:00:0' + i + 'Z')));
+  assert.deepStrictEqual(plain(many), plain(one));
+  assert.strictEqual(plain(many)[0].length, 3);
+  many.call('importDocs_', list.map(p => asDoc(p)));
+  assert.deepStrictEqual(plain(many), plain(one), 'a second import changes nothing');
+});
+
+test('importWaiting: signs in, empties Firestore in batches, skips junk, and keeps entries if the Sheet fails', () => {
+  const { privateKey, publicKey } = require('crypto').generateKeyPairSync('rsa', { modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+  const env = setup();
+  assert.strictEqual(env.call('importWaiting'), 0, 'off without a key');
+  env.properties.set('FIREBASE_KEY', JSON.stringify({ project_id: 'demo', client_email: 'x@example.com', private_key: privateKey }));
+  let db = [];
+  for (let i = 0; i < 700; i++) db.push(asDoc(payload('OCEAN', { name: 'Zed' + i * 7919 + 'Q', email: 's' + i + '@example.com' })));
+  db.push({ name: 'junk', createTime: '2026-12-22T10:00:00Z', fields: { body: { stringValue: '{oops' } } });
+  const reply = (code, o) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(o) });
+  env.fetchHandler = (url, opts) => {
+    if (url.includes('oauth2')) {
+      const [h, b, sig] = opts.payload.assertion.split('.');
+      assert.ok(require('crypto').verify('sha256', Buffer.from(h + '.' + b), publicKey, Buffer.from(sig, 'base64url')));
+      return reply(200, { access_token: 't' });
+    }
+    assert.strictEqual(opts.headers.Authorization, 'Bearer t');
+    if (url.includes(':commit')) {
+      const gone = new Set(JSON.parse(opts.payload).writes.map(w => w.delete));
+      db = db.filter(d => !gone.has(d.name));
+      return reply(200, {});
+    }
+    return reply(200, db.length ? { documents: db.slice(0, 300) } : {});
+  };
+  const sheet = env.sheet('Students'), name = sheet.name;
+  sheet.name = 'Gone';
+  assert.throws(() => env.call('importWaiting'));
+  assert.strictEqual(db.length, 701, 'nothing deleted when the Sheet could not be written');
+  sheet.name = name;
+  assert.strictEqual(env.call('importWaiting'), 701);
+  assert.strictEqual(db.length, 0);
+  assert.strictEqual(students(env).length, 700);
+  assert.strictEqual(env.sheet('Log_OCEAN').objects().length, 700);
+});

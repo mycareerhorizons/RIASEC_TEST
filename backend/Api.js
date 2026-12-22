@@ -29,18 +29,24 @@ function lookup_(data) {
   return { ok: true, clientValid: true, found: !!row, firstName: row ? String(row.name).trim().split(/\s+/)[0] : '' };
 }
 
-function submit_(data) {
+/** Checks one finished test. Returns what the save functions need, or { error }. */
+function parseSubmission_(data) {
   const test = String(data.test || '');
-  if (!Object.prototype.hasOwnProperty.call(TESTS, test)) return { ok: false, error: 'unknown test' };
-  if (!SID_OK.test(String(data.sid || ''))) return { ok: false, error: 'bad sid' };
+  if (!Object.prototype.hasOwnProperty.call(TESTS, test)) return { error: 'unknown test' };
+  if (!SID_OK.test(String(data.sid || ''))) return { error: 'bad sid' };
   const details = cleanDetails(data);
-  if (!EMAIL_OK.test(details.email)) return { ok: false, error: 'bad email' };
+  if (!EMAIL_OK.test(details.email)) return { error: 'bad email' };
   const answers = readAnswers(test, data);
-  if (!answers) return { ok: false, error: 'answers incomplete' };
+  if (!answers) return { error: 'answers incomplete' };
+  return { test: test, client: normCode(data.client), sid: String(data.sid), details: details, answers: answers, pageScores: data };
+}
+
+function submit_(data) {
+  const sub = parseSubmission_(data);
+  if (sub.error) return { ok: false, error: sub.error };
   return withLock_(() => {
-    if (!activeClient_(data.client)) return { ok: false, error: 'client closed' };
-    if (!details.name && !findStudent_(normCode(data.client), details.email)) return { ok: false, error: 'name missing' };
-    return saveSubmission_({ test: test, client: normCode(data.client), sid: String(data.sid), details: details,
-      answers: answers, pageScores: data });
+    if (!activeClient_(sub.client)) return { ok: false, error: 'client closed' };
+    if (!sub.details.name && !findStudent_(sub.client, sub.details.email)) return { ok: false, error: 'name missing' };
+    return saveSubmission_(sub);
   });
 }

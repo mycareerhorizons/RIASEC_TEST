@@ -6,6 +6,7 @@ Needs: pip install playwright, node, and Google Chrome.
 import json
 import pathlib
 import random
+import re
 import subprocess
 import sys
 import urllib.request
@@ -42,6 +43,7 @@ class Device:
 
     def __init__(self, browser, server, shared_remote=True):
         self.server, self.shared_remote, self.net, self.sent = server, shared_remote, "ok", []
+        self.firebase, self.docs = None, []  # None = switched off in the page; ok / down
         self.ctx = browser.new_context(reduced_motion="reduce")
         self.ctx.route("**/*", self.route)
 
@@ -58,6 +60,14 @@ class Device:
                 out = self.server.req("/exec", route.request.post_data)
             return route.fulfill(status=200, content_type="application/json", body=json.dumps(out),
                                  headers={"Access-Control-Allow-Origin": "*"})
+        if url.startswith("https://firestore.googleapis.com/"):
+            if self.firebase != "ok":
+                return route.abort()
+            if route.request.method == "POST":
+                self.docs.append({"name": url.split("documentId=")[1], "createTime": "2026-12-22T10:00:00Z",
+                                  **json.loads(route.request.post_data)})
+            return route.fulfill(status=200, content_type="application/json", body="{}",
+                                 headers={"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*"})
         if url.startswith("https://mycareerhorizons.github.io/"):
             repo, _, rest = url.split(".io/", 1)[1].split("?")[0].partition("/")
             if repo == "RIASEC_TEST" and rest.startswith("shared/") and not self.shared_remote:
@@ -66,7 +76,10 @@ class Device:
             file = folder / (rest or "index.html")
             if not file.is_file():
                 return route.fulfill(status=404, body="")
-            return route.fulfill(status=200, content_type=TYPES.get(file.suffix, "text/plain"), body=file.read_bytes())
+            body = file.read_text(encoding="utf-8")
+            if file.name == "submit.js":
+                body = re.sub(r'FIREBASE_PROJECT = "[^"]*"', f'FIREBASE_PROJECT = "{"demo" if self.firebase else ""}"', body)
+            return route.fulfill(status=200, content_type=TYPES.get(file.suffix, "text/plain"), body=body)
         return route.abort()  # web fonts etc.
 
     def open(self, test, client="TEST-A", page=None):
@@ -105,7 +118,7 @@ def answer_all(page, answers):
 
 def fail_for_a_while(page):
     """Run through the quiet retries until the page admits it could not save."""
-    for _ in range(12):
+    for _ in range(20):
         page.wait_for_timeout(150)
         if page.locator(".savebox .bad").count():
             return
@@ -241,13 +254,37 @@ def auto_retry(browser, server, test):
     screen1(page, "Sam Example", "sam@example.com")
     screen2(page)
     answer_all(page, [2] * SITES[test][2])
-    expect(page.locator(".savebox")).to_contain_text("keep this page open")
+    expect(page.locator(".savebox")).to_contain_text("Do not close this page")
     page.wait_for_timeout(200)
     d.net = "ok"
     page.clock.run_for(8000)
     expect(page.locator(".savebox .ok")).to_be_visible()
     assert len(server.tabs()["Log_" + test]) == 1
     assert "ch_outbox_" not in page.evaluate("JSON.stringify(localStorage)")
+    assert not page.errors, page.errors
+
+
+@case("Sheet busy for 5 minutes: timer runs, then Firebase takes it, then the Sheet collects it")
+def overflow(browser, server, test):
+    d = Device(browser, server)
+    d.net, d.firebase = "submit-down", "ok"
+    page = d.open(test)
+    screen1(page, "Sam Example", "sam@example.com")
+    screen2(page, dream="To fly")
+    answer_all(page, [2] * SITES[test][2])
+    secs = lambda: (lambda m, s: int(m) * 60 + int(s))(*page.locator(".timer").inner_text().split(":"))
+    for _ in range(9):
+        page.clock.run_for(30000)
+        page.wait_for_timeout(60)
+    assert 265 <= secs() < 300, secs()
+    assert not d.docs, "Firebase used too early"
+    page.clock.run_for(50000)
+    expect(page.locator(".savebox .ok")).to_be_visible()
+    assert len(d.docs) == 1 and "ch_outbox_" not in page.evaluate("JSON.stringify(localStorage)")
+    assert not server.students()
+    server.req("/__call", json.dumps({"fn": "importDocs_", "args": [d.docs]}))
+    rows = server.students()
+    assert len(rows) == 1 and rows[0]["dream"] == "To fly" and len(server.tabs()["Log_" + test]) == 1
     assert not page.errors, page.errors
 
 
@@ -348,7 +385,7 @@ def main():
             for test in SITES:
                 if ONLY and test != ONLY:
                     continue
-                for fn in (new_student, returning, bad_client, lookup_down, retry, auto_retry, outbox, old_shared, old_backend, fallback, small_screen, scoring):
+                for fn in (new_student, returning, bad_client, lookup_down, retry, auto_retry, overflow, outbox, old_shared, old_backend, fallback, small_screen, scoring):
                     if test == "RIASEC" and fn in (fallback, old_shared):  # RIASEC serves its own shared files
                         continue
                     server.req("/__reset", "{}")

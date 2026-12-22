@@ -98,3 +98,22 @@ Then repeat step 9 (new version of the existing deployment). The script as it wa
 - A finished test stays on the student's device until the Sheet confirms it. If the tab was closed, opening any of the
   three tests on that device and browser sends it. It is deleted once saved, or after 14 days.
 - After changing a file in `shared/`, raise `?v=` in `tools/build_pages.py` and rebuild all three pages.
+
+## Firebase overflow (optional, for 1,000+ students finishing together)
+
+After the last question the page shows a timer and keeps trying the Sheet. If the Sheet has not answered after 5 minutes,
+the page leaves the test in Firebase and tells the student it is submitted. The Sheet collects it within about 5 minutes
+and deletes it from Firebase. Until steps 1 to 5 are done, the page only shows the timer and keeps trying the Sheet.
+
+1. https://console.firebase.google.com as the Sheet owner > Create a project (free Spark plan, Analytics off).
+2. Build > Firestore Database > Create database > Standard edition, ID `(default)`, a region near the UAE, **production mode**.
+3. Firestore > Rules: replace everything with the contents of `firestore.rules` in this repo > Publish.
+4. Project settings > Service accounts > Generate new private key. In Apps Script > Project Settings > Script Properties add
+   `FIREBASE_KEY` = the whole contents of that file. Then delete the file. Never put it in GitHub, email or chat.
+5. `clasp.cmd push -f`, deploy a new version (step 9), then Apps Script > Triggers (clock icon) > Add trigger:
+   function `importWaiting`, Head, Time-driven, Minutes timer, Every 5 minutes.
+6. Put the project ID in `FIREBASE_PROJECT` in `shared/submit.js`, raise `?v=` in `tools/build_pages.py`, rebuild, push.
+   **Do this last**, so nothing lands in Firebase before the Sheet can collect it.
+7. Career Reports > Admin > Check settings should say `Firebase overflow: on.`
+
+Before **Finish client**, use Admin > Fetch waiting results now. Anything collected after a client is finished is deleted.

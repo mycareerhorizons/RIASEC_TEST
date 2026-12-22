@@ -4,7 +4,7 @@ const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
 
-const FILES = ['Config', 'Content_seed', 'Logic', 'Store', 'Api', 'Legacy', 'Render', 'Menu'];
+const FILES = ['Config', 'Content_seed', 'Logic', 'Store', 'Api', 'Legacy', 'Render', 'Overflow', 'Menu'];
 const stored = v => (typeof v === 'string' && v.startsWith("'") ? v.slice(1) : v);
 const iterator = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
 
@@ -133,6 +133,8 @@ function makeEnv(options = {}) {
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ setMimeType: () => ({ content: s }) }) },
     Utilities: {
       getUuid: () => crypto.randomUUID(),
+      base64EncodeWebSafe: b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
+      computeRsaSha256Signature: (s, k) => crypto.sign('sha256', Buffer.from(s), k),
       base64Decode: s => Buffer.from(s, 'base64'),
       base64Encode: b => Buffer.from(b).toString('base64'),
       newBlob: (bytes, type, name) => ({ bytes, type, name }),
@@ -143,7 +145,7 @@ function makeEnv(options = {}) {
     },
     Session: { getScriptTimeZone: () => 'Asia/Dubai', getActiveUser: () => ({ getEmail: () => 'staff@example.com' }) },
     UrlFetchApp: {
-      fetch: (url, opts) => { fetched.push({ url, opts }); return { getResponseCode: () => env.githubStatus }; },
+      fetch: (url, opts) => { fetched.push({ url, opts }); if (env.fetchHandler) return env.fetchHandler(url, opts); return { getResponseCode: () => env.githubStatus }; },
       getRequest: () => ({})
     },
     MimeType: { MICROSOFT_WORD: 'docx' }

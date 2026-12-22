@@ -409,6 +409,10 @@
   .intro .err { color: #8a2d1c; font-weight: 700; font-size: 14px; min-height: 1.2em; }
   .savebox { font-size: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 2em; }
   .savebox .ok { color: #4d6b2f; font-weight: 700; }
+  .savebox .saving { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
+    padding: 12px 14px; border: 2px solid var(--leather); border-radius: 8px; background: rgba(169, 116, 82, .12); }
+  .savebox .saving b { font-size: 17px; }
+  .savebox .timer { font-family: var(--display); font-size: clamp(38px, 9vw, 54px); line-height: 1; color: var(--leather); font-variant-numeric: tabular-nums; }
   .savebox .bad { color: #8a2d1c; font-weight: 700; }
   .tienote { font-size: 13px; color: var(--umber); margin: 0; }
 

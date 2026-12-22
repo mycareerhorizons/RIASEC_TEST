@@ -10,6 +10,7 @@ function onOpen() {
       .addItem('Authorize', 'authorize')
       .addItem('Set up tabs', 'setUpTabs')
       .addItem('Check settings', 'checkSettings')
+      .addItem('Fetch waiting results now', 'importWaitingNow')
       .addItem('Create a new render key', 'createRenderKey')
       .addItem('Old Word reports (RIASEC)', 'openDownloader'))
     .addToUi();
@@ -158,7 +159,8 @@ function settingsReport_() {
   const tabs = Object.keys(TAB).map(k => TAB[k]).filter(n => !ss_().getSheetByName(n));
   return [
     missing.length ? 'Missing Script Properties: ' + missing.join(', ') : 'All Script Properties are set.',
-    tabs.length ? 'Missing tabs: ' + tabs.join(', ') : 'All tabs are present.'
+    tabs.length ? 'Missing tabs: ' + tabs.join(', ') : 'All tabs are present.',
+    'Firebase overflow: ' + (props_().getProperty('FIREBASE_KEY') ? 'on.' : 'off (optional).')
   ].join('\n');
 }
 function checkSettings() { SpreadsheetApp.getUi().alert(settingsReport_()); }
